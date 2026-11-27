@@ -179,14 +179,14 @@ async function runRender(job: RenderJob, project: ProjectDoc) {
       videoBitrate: "very-high",
       licenseKey: "free-license",
       logLevel: "error",
-      onProgress: ({ progress }) => {
+      onProgress: ({ progress }: { progress: number }) => {
         job.progress = Math.min(0.98, 0.02 + progress * 0.96);
         if (Date.now() - last > 1000) {
           last = Date.now();
           void save();
         }
       },
-    } as Parameters<typeof renderMediaOnWeb>[0]);
+    } as unknown as Parameters<typeof renderMediaOnWeb>[0]);
     const blob = await result.getBlob();
     const outputKey = `local/renders/${job.id}.mp4`;
     await db.put("blobs", outputKey, new Blob([blob], { type: "video/mp4" }));
