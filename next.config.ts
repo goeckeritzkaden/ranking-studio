@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Native / heavy server modules stay out of the bundle.
+  serverExternalPackages: ["better-sqlite3", "@remotion/renderer", "@remotion/bundler"],
+  devIndicators: false,
 };
 
 export default nextConfig;
