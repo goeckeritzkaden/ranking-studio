@@ -10,6 +10,15 @@ import { api } from "@/lib/editor/api";
 import { useEditor } from "@/lib/editor/store";
 import { Button, cn, Dialog, Section } from "@/components/ui";
 
+/** Browser-only build saves exports through the host's download capability. */
+function onDownloadClick(e: React.MouseEvent, url: string | null) {
+  const hook = (globalThis as unknown as { __RS_SAVE_FILE?: (u: string) => void }).__RS_SAVE_FILE;
+  if (hook && url) {
+    e.preventDefault();
+    hook(url);
+  }
+}
+
 export interface RenderJobView {
   id: string;
   status: "queued" | "processing" | "completed" | "failed";
@@ -141,7 +150,7 @@ function JobStatus({ job }: { job: RenderJobView }) {
     return (
       <div className="space-y-2">
         <video src={job.outputUrl} controls playsInline className="aspect-[9/16] w-full rounded-lg bg-black" />
-        <a href={job.downloadUrl ?? job.outputUrl} download className="block">
+        <a href={job.downloadUrl ?? job.outputUrl} download className="block" onClick={(e) => onDownloadClick(e, job.downloadUrl)}>
           <Button variant="secondary" className="w-full">
             <Download size={15} /> Download MP4
           </Button>
@@ -239,7 +248,7 @@ export function RenderDialog({ open, onOpenChange, render }: { open: boolean; on
       ) : job.status === "completed" ? (
         <div className="space-y-3" data-testid="render-complete">
           {job.outputUrl ? <video src={job.outputUrl} controls autoPlay playsInline className="mx-auto aspect-[9/16] max-h-[52vh] rounded-lg bg-black" data-testid="render-video" /> : null}
-          <a href={job.downloadUrl ?? job.outputUrl ?? "#"} download className="block">
+          <a href={job.downloadUrl ?? job.outputUrl ?? "#"} download className="block" onClick={(e) => onDownloadClick(e, job.downloadUrl)}>
             <Button variant="primary" size="lg" className="w-full" data-testid="download-mp4">
               <Download size={16} /> Download MP4
             </Button>

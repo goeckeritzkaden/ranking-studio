@@ -26,6 +26,9 @@ export const newClipId = () => nanoid(12);
 
 /** PUT a file to a direct-upload target with progress. */
 export function putWithProgress(target: { url: string; headers: Record<string, string> }, file: Blob, onProgress: (p: number) => void): Promise<void> {
+  // Browser-only build: files are stored locally instead of uploaded.
+  const local = (globalThis as unknown as { __RS_LOCAL_UPLOAD?: (k: string, f: Blob, p: (n: number) => void) => Promise<void> }).__RS_LOCAL_UPLOAD;
+  if (local && target.url.startsWith("local-upload:")) return local(target.url.slice("local-upload:".length), file, onProgress);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", target.url);

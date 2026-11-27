@@ -45,3 +45,5 @@ next-env.d.ts
 # local dev data (sqlite + media)
 /data
 /out
+dist-standalone
+src/standalone/assets.generated.ts

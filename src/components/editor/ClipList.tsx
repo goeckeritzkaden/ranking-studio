@@ -24,6 +24,7 @@ export function ClipList() {
   const [dragOver, setDragOver] = useState(false);
   const [urlOpen, setUrlOpen] = useState(false);
   const confirm = useConfirm();
+  const standalone = typeof window !== "undefined" && !!(window as unknown as { __RS_STANDALONE?: boolean }).__RS_STANDALONE;
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const clips = project.clips;
   const n = clips.length;
@@ -145,11 +146,11 @@ export function ClipList() {
               <Plus size={16} />
             </Button>
           </Tip>
-          <Tip content="Import from a link">
+          {standalone ? null : <Tip content="Import from a link">
             <Button variant="secondary" size="icon" onClick={() => setUrlOpen(true)} aria-label="Import from URL" disabled={n >= MAX_CLIPS}>
               <Link2 size={16} />
             </Button>
-          </Tip>
+          </Tip>}
         </div>
         <div className="flex items-center justify-between text-xs">
           <span className="text-subtle">Total video length</span>

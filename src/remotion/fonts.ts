@@ -1,4 +1,5 @@
-import { continueRender, delayRender, staticFile } from "remotion";
+import { continueRender, delayRender } from "remotion";
+import { assetUrl } from "./assets";
 import type { FontFamilyId } from "@/lib/composition/types";
 
 /**
@@ -36,7 +37,7 @@ export function loadAllFonts(): Promise<void> {
   const faces: Promise<unknown>[] = [];
   for (const [family, weights] of Object.entries(FONT_FILES)) {
     for (const w of weights) {
-      const url = staticFile(`fonts/${fontSlug(family)}-${w}.woff2`);
+      const url = assetUrl(`fonts/${fontSlug(family)}-${w}.woff2`);
       const face = new FontFace(family, `url(${url}) format("woff2")`, { weight: String(w), style: "normal" });
       faces.push(
         face

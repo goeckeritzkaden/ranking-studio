@@ -1,12 +1,10 @@
 import React, { useMemo } from "react";
+import { Audio, Video } from "@remotion/media";
 import {
   AbsoluteFill,
-  Audio,
   interpolate,
-  OffthreadVideo,
   getRemotionEnvironment,
   Sequence,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
@@ -14,6 +12,7 @@ import { captionAt, computeTimeline, groupCaptions, segmentAtFrame } from "@/lib
 import { resolveLayout } from "@/lib/composition/layout";
 import { tokensToLines } from "@/lib/composition/title";
 import type { CompositionClip, CompositionProps, GlobalStyle, TitleConfig } from "@/lib/composition/types";
+import { assetUrl } from "./assets";
 import { closestWeight, fontCss, useFontsBlocking } from "./fonts";
 import { animationStyle, effectStyle } from "./text";
 
@@ -106,18 +105,19 @@ const ClipLayer: React.FC<{ clip: CompositionClip; style: GlobalStyle; area: { w
   if (!clip.src) return null;
   // In the editor preview a missing/unplayable file must not crash the player;
   // the server render should fail loudly instead.
-  const onError = getRemotionEnvironment().isPlayer ? () => undefined : undefined;
+  const onError = getRemotionEnvironment().isPlayer ? () => "fail" as const : undefined;
   const trimBefore = Math.round(clip.trimStart * fps);
   const trimAfter = Math.round(clip.trimEnd * fps);
   return (
     <AbsoluteFill style={{ transform, opacity }}>
       {clip.crop.mode === "fit" ? (
         <AbsoluteFill style={{ filter: "blur(40px) brightness(0.55)", transform: "scale(1.2)" }}>
-          <OffthreadVideo src={clip.src} trimBefore={trimBefore} trimAfter={trimAfter} muted onError={onError} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <Video src={clip.src} trimBefore={trimBefore} trimAfter={trimAfter} muted onError={onError} objectFit="cover" style={{ width: "100%", height: "100%" }} />
         </AbsoluteFill>
       ) : null}
-      <OffthreadVideo
+      <Video
         src={clip.src}
+        objectFit="fill"
         trimBefore={trimBefore}
         trimAfter={trimAfter}
         volume={clip.hasAudio ? clip.volume : 0}
@@ -377,12 +377,12 @@ const SfxLayer: React.FC<{ props: CompositionProps; segments: ReturnType<typeof 
         <React.Fragment key={s.clipId}>
           {sfx.rankReveal !== "none" ? (
             <Sequence from={s.startFrame} durationInFrames={Math.round(fps * 1.2)}>
-              <Audio src={staticFile(`sfx/${sfx.rankReveal}.wav`)} volume={sfx.volume} />
+              <Audio src={assetUrl(`sfx/${sfx.rankReveal}.wav`)} volume={sfx.volume} />
             </Sequence>
           ) : null}
           {i > 0 && sfx.transition !== "none" ? (
             <Sequence from={Math.max(0, s.startFrame - 3)} durationInFrames={Math.round(fps * 1.2)}>
-              <Audio src={staticFile(`sfx/${sfx.transition}.wav`)} volume={sfx.volume * 0.8} />
+              <Audio src={assetUrl(`sfx/${sfx.transition}.wav`)} volume={sfx.volume * 0.8} />
             </Sequence>
           ) : null}
         </React.Fragment>
