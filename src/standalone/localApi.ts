@@ -291,6 +291,7 @@ async function runRender(job: RenderJob, project: ProjectDoc) {
     if (project.music.mediaKey) keys.push(project.music.mediaKey);
     const urls = await urlsFor(keys);
     const props = buildComposition(project, (k) => urls[k] ?? "", "full");
+    await preflight(props);
     const durationInFrames = computeTimeline(props.clips, "countdown", props.fps).durationInFrames;
     const [{ renderMediaOnWeb }, { RankingVideo }] = await Promise.all([import("@remotion/web-renderer"), import("@/remotion/RankingVideo")]);
     let last = 0;
@@ -319,11 +320,32 @@ async function runRender(job: RenderJob, project: ProjectDoc) {
     console.error(e);
     Object.assign(job, {
       status: "failed",
-      error: `Rendering failed in your browser: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}. Use a recent Chrome or Edge on a computer.`,
+      error:
+        e instanceof RenderInputError
+          ? e.message
+          : `Rendering failed in your browser: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}. Try again; if it keeps failing, use Chrome or Edge on a computer.`,
       completedAt: new Date().toISOString(),
     });
   }
   await save();
+}
+
+class RenderInputError extends Error {}
+
+/** Make sure every file the export needs can be read, and name the one that can't. */
+async function preflight(props: ReturnType<typeof buildComposition>) {
+  const check = async (url: string | null | undefined, what: string) => {
+    if (!url) throw new RenderInputError(`${what} is missing. Upload it again, then generate.`);
+    const ok = await fetch(url).then((r) => r.ok, () => false);
+    if (!ok) throw new RenderInputError(`${what} couldn't be loaded. Upload it again, then generate.`);
+  };
+  for (const c of props.clips) await check(c.src, `The video for clip #${c.rank}${c.title ? ` ("${c.title}")` : ""}`);
+  if (props.music.enabled) await check(props.music.src, "The background music");
+  const sfx = props.style.sfx;
+  if (sfx.enabled) {
+    const assets = (globalThis as unknown as { __RS_ASSETS?: Record<string, string> }).__RS_ASSETS ?? {};
+    for (const id of new Set([sfx.rankReveal, sfx.transition])) if (id !== "none") await check(assets[`sfx/${id}.wav`], "A sound effect");
+  }
 }
 
 async function jobView(job: RenderJob) {

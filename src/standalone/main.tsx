@@ -6,7 +6,18 @@ import { installLocalApi, saveRender } from "./localApi";
 import { ASSETS } from "./assets.generated";
 import { loadAllFonts } from "@/remotion/fonts";
 
-(globalThis as unknown as { __RS_ASSETS: Record<string, string> }).__RS_ASSETS = ASSETS;
+/** Audio is read with fetch(), which claude.ai's page policy refuses for data: URLs; blob: URLs are allowed. */
+function toBlobUrl(dataUrl: string): string {
+  const [head, b64] = dataUrl.split(",");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: head.slice(5).split(";")[0] }));
+}
+// Fonts stay data: URLs (loaded through FontFace, which the policy allows).
+(globalThis as unknown as { __RS_ASSETS: Record<string, string> }).__RS_ASSETS = Object.fromEntries(
+  Object.entries(ASSETS).map(([k, v]) => [k, k.startsWith("sfx/") ? toBlobUrl(v) : v]),
+);
 installLocalApi();
 (globalThis as unknown as { __RS_NOTIFY: (t: string, d: string) => void }).__RS_NOTIFY = (t, d) => toast.warning(t, { description: d, duration: 10000 });
 void loadAllFonts();
