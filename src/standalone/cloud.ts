@@ -49,14 +49,15 @@ export async function cloudList<T>(kind: string): Promise<T[] | null> {
   const c = await getCloud();
   if (!c) return null;
   const snap = await once(() => c.col.where("kind", "==", kind).get());
-  return snap.docs.map((d) => d.data()?.value as T).filter(Boolean);
+  // Snapshots are frozen by the platform: hand out editable copies.
+  return snap.docs.map((d) => d.data()?.value).filter(Boolean).map((v) => structuredClone(v) as T);
 }
 
 export async function cloudGet<T>(id: string): Promise<T | undefined | null> {
   const c = await getCloud();
   if (!c) return null;
   const s = await once(() => c.col.doc(id).get());
-  return s.exists ? (s.data()?.value as T) : undefined;
+  return s.exists ? (structuredClone(s.data()?.value) as T) : undefined;
 }
 
 /** Writes are serialized per document (the store wants one write at a time). */
