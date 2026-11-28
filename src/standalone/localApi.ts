@@ -9,8 +9,10 @@ import { buildComposition } from "@/lib/composition/build";
 import { emptyClip, newProjectDoc } from "@/lib/composition/templates";
 import { computeTimeline, totalSeconds } from "@/lib/composition/timeline";
 import type { ClipDoc, ProjectDoc } from "@/lib/composition/types";
+import { assetPath, cloudDelete, cloudGet, cloudList, cloudPut, cloudUpload, getCloud, isAssetKey } from "./cloud";
 import * as db from "./idb";
 import { makeImages, MediaError, probe } from "./media";
+import { compressAudio, compressVideo } from "./transcode";
 
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;
 const VIDEO_EXT = /\.(mp4|m4v|mov|webm)$/i;
@@ -45,7 +47,14 @@ interface MusicAsset {
 const urlCache = new Map<string, string>();
 async function urlFor(key: string): Promise<string | null> {
   if (urlCache.has(key)) return urlCache.get(key)!;
-  const blob = await db.get<Blob>("blobs", key);
+  let blob = await db.get<Blob>("blobs", key);
+  if (!blob && isAssetKey(key)) {
+    // Durable copy: fetch once, then cache on this device.
+    const res = await fetch(assetPath(key)).catch(() => null);
+    if (!res?.ok) return null;
+    blob = await res.blob();
+    void db.put("blobs", key, blob);
+  }
   if (!blob) return null;
   const u = URL.createObjectURL(blob);
   urlCache.set(key, u);
@@ -63,14 +72,37 @@ const projectKeys = (p: ProjectDoc) => [...p.clips.flatMap((c) => [c.proxyKey, c
 
 /* ------------------------------ projects ------------------------------ */
 
+/* Projects: this tab's copy is the working state; every change is written to
+ * the durable store (db) and to this device (IndexedDB). */
+const projects = new Map<string, Stored>();
+const pkey = (id: string) => `p_${id}`;
+
 async function load(id: string): Promise<Stored> {
-  const s = await db.get<Stored>("projects", id);
-  if (!s) throw new HttpErr(404, "This project doesn't exist in this browser.");
+  const hit = projects.get(id);
+  if (hit) return hit;
+  let s = (await cloudGet<Stored>(pkey(id)).catch(() => null)) ?? undefined;
+  if (!s) s = await db.get<Stored>("projects", id);
+  if (!s) throw new HttpErr(404, "This project couldn't be found.");
+  projects.set(id, s);
   return s;
 }
 async function store(s: Stored) {
+  projects.set(s.doc.id, s);
   await db.put("projects", s.doc.id, s);
+  try {
+    await cloudPut(pkey(s.doc.id), "project", s);
+  } catch (e) {
+    console.error("cloud save failed", e);
+    throw new HttpErr(503, "Couldn't save to your account. Check your connection; we'll keep trying.");
+  }
 }
+async function listStored(): Promise<Stored[]> {
+  const fromCloud = await cloudList<Stored>("project").catch(() => null);
+  const list = fromCloud ?? (await db.all<Stored>("projects"));
+  for (const s of list) if (!projects.has(s.doc.id)) projects.set(s.doc.id, s);
+  return [...projects.values()];
+}
+const activeIngests = new Set<string>();
 
 /** Keep media fields owned by the "server" (this module), like the real API does. */
 function mergeSave(incoming: ProjectDoc, current: ProjectDoc): ProjectDoc {
@@ -106,30 +138,60 @@ function mergeSave(incoming: ProjectDoc, current: ProjectDoc): ProjectDoc {
 }
 
 async function patchClip(projectId: string, clipId: string, patch: Partial<ClipDoc>) {
-  const s = await db.get<Stored>("projects", projectId);
+  const s = await load(projectId).catch(() => null);
   if (!s) return;
   const c = s.doc.clips.find((x) => x.id === clipId);
   if (!c) return;
   Object.assign(c, patch);
-  await store(s);
+  await store(s).catch((e) => console.error(e));
 }
 
 /* ------------------------------ ingest ------------------------------ */
 
+async function saveImage(blob: Blob, clipId: string, kind: string): Promise<string> {
+  const cloudKey = await cloudUpload(blob, "image/jpeg").catch(() => null);
+  if (cloudKey) {
+    await db.put("blobs", cloudKey, blob);
+    return cloudKey;
+  }
+  const k = `local/${clipId}/${nanoid(8)}-${kind}.jpg`;
+  await db.put("blobs", k, blob);
+  return k;
+}
+
 async function ingest(projectId: string, clipId: string, key: string) {
+  activeIngests.add(clipId);
   try {
     const blob = await db.get<Blob>("blobs", key);
     if (!blob) throw new MediaError("The upload didn't finish. Please try again.");
     const info = await probe(blob);
-    const url = (await urlFor(key))!;
+    let mediaKey = key;
+    let backedUp = false;
+    if ((await getCloud())?.assets) {
+      // Make a compact copy that fits durable storage, then keep that one.
+      const small = await compressVideo(blob, info.duration).catch((e) => {
+        console.error("compress failed", e);
+        return null;
+      });
+      if (small) {
+        const k = await cloudUpload(small, "video/mp4").catch((e) => {
+          console.error("upload failed", e);
+          return null;
+        });
+        if (k) {
+          await db.put("blobs", k, small);
+          await db.del("blobs", key);
+          mediaKey = k;
+          backedUp = true;
+        }
+      }
+    }
+    const url = (await urlFor(mediaKey))!;
     const { thumb, strip } = await makeImages(url, info.duration);
-    const thumbKey = `local/${clipId}/${nanoid(8)}-thumb.jpg`;
-    const stripKey = `local/${clipId}/${nanoid(8)}-strip.jpg`;
-    await db.put("blobs", thumbKey, thumb);
-    await db.put("blobs", stripKey, strip);
+    const [thumbKey, stripKey] = await Promise.all([saveImage(thumb, clipId, "thumb"), saveImage(strip, clipId, "strip")]);
     await patchClip(projectId, clipId, {
-      mediaKey: key,
-      proxyKey: key,
+      mediaKey,
+      proxyKey: mediaKey,
       thumbnailKey: thumbKey,
       filmstripKey: stripKey,
       sourceDuration: info.duration,
@@ -147,10 +209,35 @@ async function ingest(projectId: string, clipId: string, key: string) {
         error: info.hasAudio ? "Type this clip's captions below. They're timed evenly across the trimmed clip." : "This clip has no audio. You can still type captions below.",
       },
     });
+    if (!backedUp && (await getCloud())) notifyLocalOnly();
   } catch (e) {
     console.error(e);
     await patchClip(projectId, clipId, { status: "failed", error: e instanceof MediaError ? e.message : "We couldn't process this video. Try an H.264 MP4." });
+  } finally {
+    activeIngests.delete(clipId);
   }
+}
+
+let warnedLocal = false;
+function notifyLocalOnly() {
+  if (warnedLocal) return;
+  warnedLocal = true;
+  (globalThis as unknown as { __RS_NOTIFY?: (t: string, d: string) => void }).__RS_NOTIFY?.(
+    "A clip is saved on this device only",
+    "It's too long to back up (about 4 minutes max). Trim it shorter in another app if you need it saved to your account.",
+  );
+}
+
+/** A clip left "processing" by a closed app can't resume: ask for a re-upload. */
+function recoverInterrupted(s: Stored): boolean {
+  let changed = false;
+  for (const c of s.doc.clips) {
+    if ((c.status === "processing" || c.status === "uploading") && !activeIngests.has(c.id)) {
+      Object.assign(c, { status: "failed", error: "Processing stopped because the app was closed. Upload this clip again." });
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /* ------------------------------ render ------------------------------ */
@@ -232,7 +319,7 @@ async function route(method: string, path: string, body: unknown): Promise<Respo
   if (path === "/api/me") return ok({ user: { id: "local", email: null }, devMode: false, features: { transcription: false, storage: "browser" } });
 
   if (path === "/api/projects" && method === "GET") {
-    const list = (await db.all<Stored>("projects")).sort((a, z) => z.updatedAt.localeCompare(a.updatedAt));
+    const list = (await listStored()).sort((a, z) => z.updatedAt.localeCompare(a.updatedAt));
     const renders = await db.all<RenderJob>("renders");
     const out = [];
     for (const s of list) {
@@ -265,7 +352,10 @@ async function route(method: string, path: string, body: unknown): Promise<Respo
     const s = await load(id);
     const sub = seg[2];
     if (!sub) {
-      if (method === "GET") return ok({ project: s.doc, mediaUrls: await urlsFor(projectKeys(s.doc)) });
+      if (method === "GET") {
+        if (recoverInterrupted(s)) await store(s).catch(() => undefined);
+        return ok({ project: s.doc, mediaUrls: await urlsFor(projectKeys(s.doc)) });
+      }
       if (method === "PUT") {
         s.doc = mergeSave(b as unknown as ProjectDoc, s.doc);
         s.updatedAt = new Date().toISOString();
@@ -281,7 +371,9 @@ async function route(method: string, path: string, body: unknown): Promise<Respo
         return ok({ ok: true });
       }
       if (method === "DELETE") {
+        projects.delete(id);
         await db.del("projects", id);
+        await cloudDelete(pkey(id));
         return ok({ ok: true });
       }
     }
@@ -350,7 +442,7 @@ async function route(method: string, path: string, body: unknown): Promise<Respo
   }
 
   if (path === "/api/assets/upload-url" && method === "GET") {
-    const list = (await db.all<MusicAsset>("assets")).sort((a, z) => z.createdAt.localeCompare(a.createdAt));
+    const list = ((await cloudList<MusicAsset>("music").catch(() => null)) ?? (await db.all<MusicAsset>("assets"))).sort((a, z) => z.createdAt.localeCompare(a.createdAt));
     const urls = await urlsFor(list.map((a) => a.storageKey));
     return ok({ assets: list.map((a) => ({ ...a, url: urls[a.storageKey] })) });
   }
@@ -361,10 +453,21 @@ async function route(method: string, path: string, body: unknown): Promise<Respo
     return ok({ assetId: nanoid(12), key, target: { url: `local-upload:${key}`, headers: {} } });
   }
   if (path === "/api/assets/finalize") {
-    const key = String(b.key || "");
-    if (!(await db.get<Blob>("blobs", key))) throw new HttpErr(400, "The upload didn't finish. Please try again.");
+    let key = String(b.key || "");
+    const raw = await db.get<Blob>("blobs", key);
+    if (!raw) throw new HttpErr(400, "The upload didn't finish. Please try again.");
+    if ((await getCloud())?.assets) {
+      const small = await compressAudio(raw).catch(() => null);
+      const k = small ? await cloudUpload(small, "video/mp4").catch(() => null) : null;
+      if (k && small) {
+        await db.put("blobs", k, small);
+        await db.del("blobs", key);
+        key = k;
+      }
+    }
     const asset: MusicAsset = { id: String(b.assetId), name: String(b.name || "Music").slice(0, 200), storageKey: key, metadata: { duration: Number(b.duration) || 0 }, createdAt: new Date().toISOString() };
     await db.put("assets", asset.id, asset);
+    await cloudPut(`m_${asset.id}`, "music", asset).catch(() => undefined);
     return ok({ asset: { ...asset, url: await urlFor(key) } });
   }
   if (seg[0] === "renders" && seg[1]) {

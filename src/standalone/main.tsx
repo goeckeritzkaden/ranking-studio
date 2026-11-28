@@ -8,6 +8,7 @@ import { loadAllFonts } from "@/remotion/fonts";
 
 (globalThis as unknown as { __RS_ASSETS: Record<string, string> }).__RS_ASSETS = ASSETS;
 installLocalApi();
+(globalThis as unknown as { __RS_NOTIFY: (t: string, d: string) => void }).__RS_NOTIFY = (t, d) => toast.warning(t, { description: d, duration: 10000 });
 void loadAllFonts();
 
 type Downloads = { save(r: { filename: string; data: Blob }): Promise<{ status: string }> };

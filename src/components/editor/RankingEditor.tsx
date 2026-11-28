@@ -1,12 +1,13 @@
 "use client";
 
 import type { PlayerRef } from "@remotion/player";
-import { AudioLines, Check, ChevronLeft, Clapperboard, CloudOff, Download, Film, Loader2, Palette, Redo2, Settings2, Sparkles, Subtitles, Type, Undo2, X } from "lucide-react";
+import { AudioLines, Check, Save, ChevronLeft, Clapperboard, CloudOff, Download, Film, Loader2, Palette, Redo2, Settings2, Sparkles, Subtitles, Type, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import React, { useEffect, useRef, useState } from "react";
 import { isEmptySlot } from "@/lib/composition/templates";
 import { totalSeconds } from "@/lib/composition/timeline";
-import { isInteractiveTarget, isTypingTarget, useAutosave, useProcessingPoll } from "@/lib/editor/hooks";
+import { isInteractiveTarget, isTypingTarget, saveNow, useAutosave, useProcessingPoll } from "@/lib/editor/hooks";
+import { toast } from "sonner";
 import { useEditor, type InspectorTab } from "@/lib/editor/store";
 import { ClipList } from "./ClipList";
 import { AudioInspector } from "./inspectors/AudioInspector";
@@ -190,12 +191,31 @@ function Header({ onGenerate, rendering }: { onGenerate: () => void; rendering: 
             <Redo2 size={15} />
           </Button>
         </Tip>
-        <Button variant="primary" className="ml-2" onClick={onGenerate} data-testid="generate">
+        <SaveDraftButton />
+        <Button variant="primary" className="ml-1" onClick={onGenerate} data-testid="generate">
           {rendering ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
           <span className="hidden sm:inline">{rendering ? "Rendering…" : "Generate"}</span>
         </Button>
       </div>
     </header>
+  );
+}
+
+function SaveDraftButton() {
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const ok = await saveNow();
+    setBusy(false);
+    if (ok) toast.success("Draft saved", { description: "Find it any time under Your projects." });
+  };
+  return (
+    <Tip content="Save your progress now (also saves automatically)">
+      <Button variant="secondary" className="ml-2" onClick={save} disabled={busy} data-testid="save-draft">
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+        <span className="hidden sm:inline">Save draft</span>
+      </Button>
+    </Tip>
   );
 }
 

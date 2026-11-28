@@ -1,65 +1,89 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "./api";
 import { useEditor, type ServerClip } from "./store";
 
-/** Debounced auto-save of the whole project document. */
-export function useAutosave(delay = 800) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inflight = useRef(false);
-  const errorShown = useRef(false);
+/* ------------------------------ saving ------------------------------ */
 
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let inflight: Promise<boolean> | null = null;
+let errorShown = false;
+
+/**
+ * Save the project now (cancels any pending debounced save). Resolves true
+ * when everything up to this moment is saved.
+ */
+export async function saveNow(): Promise<boolean> {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  if (inflight) await inflight.catch(() => false);
+  const st = useEditor.getState();
+  if (!st.project) return false;
+  if (st.saveState === "saved") return true;
+  const version = st.version;
+  st.setSaveState("saving");
+  inflight = (async () => {
+    try {
+      await api(`/api/projects/${st.project!.id}`, { method: "PUT", json: st.project });
+      errorShown = false;
+      const now = useEditor.getState();
+      const upToDate = now.version === version;
+      now.setSaveState(upToDate ? "saved" : "dirty");
+      if (!upToDate) scheduleSave(300);
+      return upToDate;
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : "Could not save";
+      useEditor.getState().setSaveState("error", msg);
+      if (!errorShown) {
+        toast.error(`Changes not saved: ${msg}`, { description: "We'll keep retrying automatically." });
+        errorShown = true;
+      }
+      saveTimer = setTimeout(() => {
+        useEditor.getState().setSaveState("dirty");
+        void saveNow();
+      }, 4000);
+      return false;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}
+
+function scheduleSave(delay: number) {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => void saveNow(), delay);
+}
+
+/** Debounced auto-save, plus an immediate save when the app goes to the background. */
+export function useAutosave(delay = 600) {
   useEffect(() => {
-    const save = async () => {
-      const st = useEditor.getState();
-      if (!st.project || st.saveState !== "dirty") return;
-      if (inflight.current) {
-        timer.current = setTimeout(save, 300);
-        return;
-      }
-      inflight.current = true;
-      const version = st.version;
-      st.setSaveState("saving");
-      try {
-        await api(`/api/projects/${st.project.id}`, { method: "PUT", json: st.project });
-        errorShown.current = false;
-        const now = useEditor.getState();
-        now.setSaveState(now.version === version ? "saved" : "dirty");
-        if (now.version !== version) timer.current = setTimeout(save, delay);
-      } catch (e) {
-        const msg = e instanceof ApiError ? e.message : "Could not save";
-        useEditor.getState().setSaveState("error", msg);
-        if (!errorShown.current) {
-          toast.error(`Changes not saved: ${msg}`, { description: "We'll keep retrying automatically." });
-          errorShown.current = true;
-        }
-        timer.current = setTimeout(() => {
-          useEditor.getState().setSaveState("dirty");
-          void save();
-        }, 4000);
-      } finally {
-        inflight.current = false;
-      }
-    };
     const unsub = useEditor.subscribe((s, prev) => {
-      if (s.version !== prev.version && s.saveState === "dirty") {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(save, delay);
-      }
+      if (s.version !== prev.version && s.saveState === "dirty") scheduleSave(delay);
     });
-    const beforeUnload = (e: BeforeUnloadEvent) => {
-      const s = useEditor.getState().saveState;
-      if (s === "dirty" || s === "saving" || Object.keys(useEditor.getState().uploads).length) {
-        e.preventDefault();
-      }
+    const flush = () => {
+      const st = useEditor.getState().saveState;
+      if (st === "dirty" || st === "error") void saveNow();
     };
+    const onVisibility = () => document.visibilityState === "hidden" && flush();
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      flush();
+      const s = useEditor.getState().saveState;
+      if (s === "dirty" || s === "saving" || Object.keys(useEditor.getState().uploads).length) e.preventDefault();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("blur", flush);
     window.addEventListener("beforeunload", beforeUnload);
     return () => {
       unsub();
+      flush();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("blur", flush);
       window.removeEventListener("beforeunload", beforeUnload);
-      if (timer.current) clearTimeout(timer.current);
     };
   }, [delay]);
 }
