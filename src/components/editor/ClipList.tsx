@@ -332,7 +332,8 @@ function ClipCard({
 
 function StatusLine({ clip, upload, secs, empty }: { clip: ClipDoc; upload?: { progress: number }; secs: number; empty: boolean }) {
   if (clip.status === "uploading") return <Badge tone="accent">Uploading {upload ? Math.round(upload.progress * 100) : 0}%</Badge>;
-  if (clip.status === "processing") return <Badge tone="warn">Processing</Badge>;
+  if (clip.status === "processing")
+    return <Badge tone="warn">{clip.progress === -1 ? "Waiting…" : typeof clip.progress === "number" ? `Processing ${Math.round(clip.progress * 100)}%` : "Processing"}</Badge>;
   if (clip.status === "failed")
     return (
       <Tip content={clip.error ?? "Failed"}>

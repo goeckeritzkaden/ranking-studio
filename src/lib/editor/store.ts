@@ -14,7 +14,7 @@ export interface UploadProgress {
 /** Server-owned clip fields returned by /status polling. */
 export type ServerClip = Pick<
   ClipDoc,
-  "id" | "mediaKey" | "proxyKey" | "thumbnailKey" | "filmstripKey" | "sourceDuration" | "width" | "height" | "hasAudio" | "status" | "error" | "trimStart" | "trimEnd" | "captions"
+  "id" | "mediaKey" | "proxyKey" | "thumbnailKey" | "filmstripKey" | "sourceDuration" | "width" | "height" | "hasAudio" | "status" | "error" | "trimStart" | "trimEnd" | "captions" | "progress"
 >;
 
 interface EditorState {
@@ -179,7 +179,8 @@ export function applyServerClip(c: ClipDoc, s: ServerClip): ClipDoc {
     c.status !== s.status ||
     c.error !== s.error ||
     c.sourceDuration !== s.sourceDuration ||
-    c.hasAudio !== s.hasAudio;
+    c.hasAudio !== s.hasAudio ||
+    (c.progress ?? null) !== (s.progress ?? null);
   const capChanged = c.captions.status !== s.captions.status && !(c.captions.status === "ready" && s.captions.status !== "ready");
   if (!mediaChanged && !capChanged) return c;
   const next: ClipDoc = { ...c };
@@ -195,6 +196,7 @@ export function applyServerClip(c: ClipDoc, s: ServerClip): ClipDoc {
       hasAudio: s.hasAudio,
       status: s.status,
       error: s.error,
+      progress: s.progress ?? null,
     });
     // Freshly processed media: adopt the server's default trim.
     if (c.mediaKey !== s.mediaKey || c.trimEnd <= 0) {

@@ -17,7 +17,7 @@ function ensureAac() {
  * bitrate chosen so the file fits the storage cap. Returns null when the clip
  * is too long to fit at a watchable quality.
  */
-export async function compressVideo(blob: Blob, duration: number, onProgress?: (p: number) => void): Promise<Blob | null> {
+export async function compressVideo(blob: Blob, duration: number, onProgress?: (p: number) => void, timeoutMs = 120_000): Promise<Blob | null> {
   const audioBps = 128_000;
   const videoBps = Math.min(6_000_000, Math.floor((CLOUD_LIMIT * 8 * 0.92) / Math.max(1, duration)) - audioBps);
   if (videoBps < 500_000) return null;
@@ -34,8 +34,28 @@ export async function compressVideo(blob: Blob, duration: number, onProgress?: (
     showWarnings: false,
   });
   if (!conv.isValid) throw new Error("This video can't be converted in your browser.");
-  if (onProgress) conv.onProgress = onProgress;
-  await conv.execute();
+  // A stalled encoder (common on phones) must not hang the clip: give up when
+  // there's no progress for 20 s, or when the whole job runs past its budget.
+  let lastTick = Date.now();
+  conv.onProgress = (p) => {
+    lastTick = Date.now();
+    onProgress?.(p);
+  };
+  const started = Date.now();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const watchdog = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      if (Date.now() - lastTick > 20_000 || Date.now() - started > timeoutMs) {
+        void conv.cancel().catch(() => undefined);
+        reject(new Error("compress stalled"));
+      }
+    }, 1000);
+  });
+  try {
+    await Promise.race([conv.execute(), watchdog]);
+  } finally {
+    clearInterval(timer);
+  }
   const out = new Blob([output.target.buffer!], { type: "video/mp4" });
   return out.size <= CLOUD_LIMIT ? out : null;
 }

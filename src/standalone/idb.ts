@@ -50,6 +50,11 @@ export async function put(store: StoreName, key: string, value: unknown): Promis
   }
 }
 
+/** Keep a value for this page session only (no disk write). */
+export function putMemory(store: StoreName, key: string, value: unknown) {
+  memory[store].set(key, value);
+}
+
 export async function del(store: StoreName, key: string): Promise<void> {
   memory[store].delete(key);
   try {

@@ -176,6 +176,8 @@ export interface ClipDoc {
   volume: number; // 0..1
   status: MediaStatus;
   error: string | null;
+  /** Processing progress while status is "processing": 0..1, or -1 = waiting in line. */
+  progress?: number | null;
   captions: {
     enabled: boolean;
     status: "none" | "pending" | "ready" | "failed" | "unavailable";

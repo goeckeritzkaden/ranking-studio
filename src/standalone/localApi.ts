@@ -12,7 +12,7 @@ import type { ClipDoc, ProjectDoc } from "@/lib/composition/types";
 import { assetPath, cloudDelete, cloudGet, cloudList, cloudPut, cloudUpload, getCloud, isAssetKey } from "./cloud";
 import * as db from "./idb";
 import { makeImages, MediaError, probe } from "./media";
-import { compressAudio, compressVideo } from "./transcode";
+import { CLOUD_LIMIT, compressAudio, compressVideo } from "./transcode";
 
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;
 const VIDEO_EXT = /\.(mp4|m4v|mov|webm)$/i;
@@ -159,36 +159,72 @@ async function saveImage(blob: Blob, clipId: string, kind: string): Promise<stri
   return k;
 }
 
-async function ingest(projectId: string, clipId: string, key: string) {
+/** Reject if `p` takes longer than `ms` (a stalled decoder must never hang a clip). */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, rej) => (t = setTimeout(() => rej(new Error(`${what} timed out`)), ms)))]).finally(() => clearTimeout(t));
+}
+
+/** Live progress lives in this tab's copy only; it isn't worth a save per tick. */
+function setProgress(projectId: string, clipId: string, progress: number) {
+  const c = projects.get(projectId)?.doc.clips.find((x) => x.id === clipId);
+  if (c && c.status === "processing") c.progress = progress;
+}
+
+/* Clips are processed one at a time: phones only handle a few video
+ * encoders/decoders at once, and parallel work stalls the later clips. */
+let ingestQueue: Promise<void> = Promise.resolve();
+function enqueueIngest(projectId: string, clipId: string, key: string) {
   activeIngests.add(clipId);
+  setProgress(projectId, clipId, -1);
+  ingestQueue = ingestQueue.then(() => ingest(projectId, clipId, key)).catch(() => undefined);
+}
+
+async function ingest(projectId: string, clipId: string, key: string) {
+  const prog = (p: number) => setProgress(projectId, clipId, Math.max(0, Math.min(0.99, p)));
   try {
+    prog(0);
     const blob = await db.get<Blob>("blobs", key);
     if (!blob) throw new MediaError("The upload didn't finish. Please try again.");
-    const info = await probe(blob);
+    const info = await within(probe(blob), 45_000, "reading the video").catch((e) => {
+      throw e instanceof MediaError ? e : new MediaError("Reading this video took too long. Try a shorter clip or an H.264 MP4.");
+    });
+    prog(0.05);
     let mediaKey = key;
     let backedUp = false;
     if ((await getCloud())?.assets) {
       // Make a compact copy that fits durable storage, then keep that one.
-      const small = await compressVideo(blob, info.duration).catch((e) => {
+      const budget = Math.max(90_000, info.duration * 20_000);
+      let small = await compressVideo(blob, info.duration, (p) => prog(0.05 + p * 0.75), budget).catch((e) => {
         console.error("compress failed", e);
         return null;
       });
+      // Already small enough? Store the original as-is.
+      if (!small && blob.size <= CLOUD_LIMIT && /mp4|webm/.test(blob.type || key)) small = blob;
       if (small) {
-        const k = await cloudUpload(small, "video/mp4").catch((e) => {
+        prog(0.82);
+        const k = await within(cloudUpload(small, "video/mp4"), 5 * 60_000, "saving").catch((e) => {
           console.error("upload failed", e);
           return null;
         });
         if (k) {
           await db.put("blobs", k, small);
-          await db.del("blobs", key);
+          if (small !== blob) await db.del("blobs", key);
           mediaKey = k;
           backedUp = true;
         }
       }
     }
+    prog(0.9);
     const url = (await urlFor(mediaKey))!;
-    const { thumb, strip } = await makeImages(url, info.duration);
-    const [thumbKey, stripKey] = await Promise.all([saveImage(thumb, clipId, "thumb"), saveImage(strip, clipId, "strip")]);
+    let thumbKey: string | null = null;
+    let stripKey: string | null = null;
+    try {
+      const { thumb, strip } = await within(makeImages(url, info.duration), 45_000, "thumbnails");
+      [thumbKey, stripKey] = await Promise.all([saveImage(thumb, clipId, "thumb"), saveImage(strip, clipId, "strip")]);
+    } catch (e) {
+      console.warn("thumbnails skipped", e); // the clip still works without them
+    }
     await patchClip(projectId, clipId, {
       mediaKey,
       proxyKey: mediaKey,
@@ -202,6 +238,7 @@ async function ingest(projectId: string, clipId: string, key: string) {
       trimEnd: info.duration,
       status: "ready",
       error: null,
+      progress: null,
       captions: {
         enabled: true,
         status: "unavailable",
@@ -212,7 +249,7 @@ async function ingest(projectId: string, clipId: string, key: string) {
     if (!backedUp && (await getCloud())) notifyLocalOnly();
   } catch (e) {
     console.error(e);
-    await patchClip(projectId, clipId, { status: "failed", error: e instanceof MediaError ? e.message : "We couldn't process this video. Try an H.264 MP4." });
+    await patchClip(projectId, clipId, { status: "failed", progress: null, error: e instanceof MediaError ? e.message : "We couldn't process this video. Try an H.264 MP4." });
   } finally {
     activeIngests.delete(clipId);
   }
@@ -233,7 +270,7 @@ function recoverInterrupted(s: Stored): boolean {
   let changed = false;
   for (const c of s.doc.clips) {
     if ((c.status === "processing" || c.status === "uploading") && !activeIngests.has(c.id)) {
-      Object.assign(c, { status: "failed", error: "Processing stopped because the app was closed. Upload this clip again." });
+      Object.assign(c, { status: "failed", progress: null, error: "Processing stopped because the app was closed. Upload this clip again." });
       changed = true;
     }
   }
@@ -434,7 +471,7 @@ async function route(method: string, path: string, body: unknown): Promise<Respo
         Object.assign(clip, { sourceType: "upload", status: "processing", error: null, mediaKey: null, proxyKey: null, thumbnailKey: null, filmstripKey: null, trimStart: 0, trimEnd: 0, sourceDuration: 0 });
         clip.captions = { ...clip.captions, status: "none", words: [], error: null };
         await store(s);
-        void ingest(id, clipId, key);
+        enqueueIngest(id, clipId, key);
         return ok({ ok: true, status: "processing" });
       }
       if (action === "transcribe") throw new HttpErr(400, "Automatic captions aren't available in the browser version. Type captions manually instead.");
@@ -504,7 +541,11 @@ export function installLocalApi() {
   g.__RS_STANDALONE = true;
   g.__RS_LOCAL_UPLOAD = async (key: string, file: Blob, onProgress: (p: number) => void) => {
     onProgress(0.3);
-    await db.put("blobs", key, file);
+    // With account storage the compressed copy is what gets kept, so the
+    // original only needs to live in memory (copying big phone videos into
+    // browser storage is slow). Without it, this device is the only copy.
+    if (await getCloud()) db.putMemory("blobs", key, file);
+    else await db.put("blobs", key, file);
     onProgress(1);
   };
 }
