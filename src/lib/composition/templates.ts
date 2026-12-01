@@ -32,7 +32,7 @@ const RANK_GOLD: [string, string, string, string] = ["#FFC81E", "#D9DDE3", "#E58
 
 export const DEFAULT_STYLE: GlobalStyle = {
   templateId: "viral-red",
-  frame: { mode: "bars", topBarHeight: 0.105, bottomBarHeight: 0.075, barColor: "#000000", videoDim: 0 },
+  frame: { mode: "bars", topBarHeight: 0.17, bottomBarHeight: 0.075, barColor: "#000000", videoDim: 0 },
   rankLayout: "list",
   clipTitle: {
     fontFamily: "Montserrat",
@@ -47,8 +47,8 @@ export const DEFAULT_STYLE: GlobalStyle = {
     strokeColor: "#000000",
     shadow: true,
     x: 0.06,
-    y: 0.17,
-    listSpacing: 0.078,
+    y: 0.235,
+    listSpacing: 0.075,
   },
   captions: {
     enabled: true,
@@ -64,7 +64,7 @@ export const DEFAULT_STYLE: GlobalStyle = {
     strokeColor: "#000000",
     shadow: true,
     x: 0.5,
-    y: 0.72,
+    y: 0.68,
   },
   watermark: {
     enabled: true,
@@ -105,10 +105,25 @@ export function defaultTitle(text = DEFAULT_TITLE_TEXT): TitleConfig {
     strokeWidth: 0,
     strokeColor: "#000000",
     x: 0.5,
-    y: 0.012,
+    y: 0.06,
     maxWidth: 0.94,
   };
 }
+
+/**
+ * Where TikTok, YouTube Shorts and Instagram Reels draw their own buttons and
+ * text over a 9:16 video (normalized). Defaults keep the title, ranks and
+ * captions out of these areas.
+ */
+export const PLATFORM_UI = { top: 0.08, bottom: 0.2, right: 0.15, rightFrom: 0.4 } as const;
+
+/** Positions that keep every important element clear of platform UI. */
+export const SAFE_LAYOUT = {
+  titleY: 0.06,
+  topBarHeight: 0.17,
+  ranks: { list: { x: 0.06, y: 0.235, listSpacing: 0.075 }, badge: { x: 0.5, y: 0.34 }, inline: { x: 0.5, y: 0.26 } },
+  captionsY: 0.68,
+} as const;
 
 export const DEFAULT_MUSIC: MusicConfig = {
   enabled: false,
@@ -255,7 +270,7 @@ export const TEMPLATES: Template[] = [
       style.watermark.enabled = s.watermark.enabled;
       style.frame.barColor = "#FFFFFF";
       style.rankLayout = "badge";
-      style.clipTitle = { ...style.clipTitle, fontFamily: "Bangers", fontWeight: 400, fontSize: 92, rankFontSize: 180, strokeWidth: 14, animation: "bounce", uppercase: true, x: 0.5, y: 0.3 };
+      style.clipTitle = { ...style.clipTitle, fontFamily: "Bangers", fontWeight: 400, fontSize: 92, rankFontSize: 180, strokeWidth: 14, animation: "bounce", uppercase: true, x: 0.5, y: 0.34 };
       style.captions = { ...style.captions, fontFamily: "Bangers", fontWeight: 400, fontSize: 120, strokeWidth: 14, activeColor: "#FFD400", animation: "bounce" };
       style.watermark = { ...style.watermark, fontFamily: "Bangers", color: "#000000", strokeWidth: 0 };
       style.transition = { type: "zoom", durationMs: 250 };

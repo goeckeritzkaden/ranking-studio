@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { buildComposition } from "@/lib/composition/build";
 import { computeTimeline } from "@/lib/composition/timeline";
 import { resolveLayout } from "@/lib/composition/layout";
+import { PLATFORM_UI } from "@/lib/composition/templates";
 import type { ProjectDoc } from "@/lib/composition/types";
 import { useEditor } from "@/lib/editor/store";
 import { cn } from "@/components/ui";
@@ -67,10 +68,10 @@ function EmptyOverlay() {
 function SafeZone() {
   return (
     <div className="pointer-events-none absolute inset-0">
-      <div className="absolute inset-x-0 top-0 h-[7%] bg-sky-400/25" />
-      <div className="absolute bottom-0 left-0 right-0 h-[20%] bg-sky-400/25" />
-      <div className="absolute bottom-[20%] right-0 top-[38%] w-[15%] bg-sky-400/25" />
-      <div className="absolute bottom-1 left-2 text-[10px] font-semibold uppercase tracking-wide text-sky-200">App UI covers shaded areas</div>
+      <div className="absolute inset-x-0 top-0 bg-sky-400/25" style={{ height: `${PLATFORM_UI.top * 100}%` }} />
+      <div className="absolute bottom-0 left-0 right-0 bg-sky-400/25" style={{ height: `${PLATFORM_UI.bottom * 100}%` }} />
+      <div className="absolute right-0 bg-sky-400/25" style={{ top: `${PLATFORM_UI.rightFrom * 100}%`, bottom: `${PLATFORM_UI.bottom * 100}%`, width: `${PLATFORM_UI.right * 100}%` }} />
+      <div className="absolute left-2 top-1 text-[10px] font-semibold uppercase tracking-wide text-sky-100">App buttons cover shaded areas</div>
     </div>
   );
 }
@@ -163,7 +164,7 @@ function DragLayer({ project, frameRef }: { project: ProjectDoc; frameRef: React
             aria-label={`Drag to move ${t}`}
             onPointerDown={onDown(t)}
             className={cn(
-              "group absolute cursor-move rounded-md border border-dashed transition-colors",
+              "group absolute cursor-move touch-none rounded-md border border-dashed transition-colors",
               active ? "border-white/70" : "border-transparent hover:border-white/50",
               drag?.target === t && "border-accent bg-accent/5",
             )}

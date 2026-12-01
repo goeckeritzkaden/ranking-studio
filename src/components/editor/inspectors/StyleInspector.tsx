@@ -1,11 +1,12 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, Smartphone } from "lucide-react";
+import { toast } from "sonner";
 import React from "react";
-import { FONT_FAMILIES, TEMPLATES } from "@/lib/composition/templates";
+import { FONT_FAMILIES, SAFE_LAYOUT, TEMPLATES } from "@/lib/composition/templates";
 import type { FontFamilyId, GlobalStyle, TransitionType } from "@/lib/composition/types";
 import { useEditor } from "@/lib/editor/store";
-import { cn, ColorInput, Field, Input, Section, Segmented, Select, SliderField, Toggle } from "@/components/ui";
+import { Button, cn, ColorInput, Field, Input, Section, Segmented, Select, SliderField, Toggle } from "@/components/ui";
 
 export function StyleInspector() {
   const style = useEditor((s) => s.project!.style);
@@ -17,6 +18,31 @@ export function StyleInspector() {
 
   return (
     <>
+      <Section title="Phone posting">
+        <p className="-mt-1 text-[11px] leading-snug text-subtle">
+          Exports are 1080×1920 (9:16) MP4, ready for TikTok, YouTube Shorts and Instagram Reels. This button moves the title, ranks and captions out
+          of the areas those apps cover with their own buttons and text.
+        </p>
+        <Button
+          variant="outline"
+          className="w-full"
+          data-testid="safe-layout"
+          onClick={() => {
+            update((d) => {
+              d.title.y = SAFE_LAYOUT.titleY;
+              d.style.frame.topBarHeight = SAFE_LAYOUT.topBarHeight;
+              Object.assign(d.style.clipTitle, SAFE_LAYOUT.ranks[d.style.rankLayout]);
+              d.style.captions.y = SAFE_LAYOUT.captionsY;
+              d.style.captions.x = 0.5;
+            });
+            useEditor.getState().setShowSafeZone(true);
+            toast.success("Layout fits TikTok, Shorts and Reels", { description: "Shaded areas in the preview show where those apps draw their buttons." });
+          }}
+        >
+          <Smartphone size={15} /> Fit TikTok / Shorts / Reels
+        </Button>
+      </Section>
+
       <Section title="Templates">
         <p className="-mt-1 text-[11px] text-subtle">Changes the look only. Your clips, titles and text stay the same.</p>
         <div className="grid grid-cols-1 gap-1.5">

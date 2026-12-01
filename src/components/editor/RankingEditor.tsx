@@ -177,7 +177,7 @@ function Header({ onGenerate, rendering }: { onGenerate: () => void; rendering: 
       <div className="ml-auto flex items-center gap-1">
         <div className="mr-2 hidden items-center gap-1.5 rounded-lg bg-panel-2 px-2.5 py-1 text-xs md:flex">
           <span className="text-muted">Length</span>
-          <span className={cn("font-mono font-semibold tabular-nums", total > 60 && "text-warn")} data-testid="total-duration">
+          <span className={cn("font-mono font-semibold tabular-nums", total > 180 && "text-warn")} data-testid="total-duration">
             {total.toFixed(1)}s
           </span>
         </div>

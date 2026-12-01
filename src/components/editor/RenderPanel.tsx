@@ -119,7 +119,7 @@ export function ExportInspector({ render, onOpenDialog }: { render: RenderApi; o
         <div className="rounded-xl border border-line bg-panel-2 p-3">
           <div className="flex items-baseline justify-between">
             <span className="text-xs text-muted">Total video length</span>
-            <span className={cn("font-mono text-lg font-bold tabular-nums", total > 60 && "text-warn")}>{total.toFixed(1)} sec</span>
+            <span className={cn("font-mono text-lg font-bold tabular-nums", total > 180 && "text-warn")}>{total.toFixed(1)} sec</span>
           </div>
           <div className="mt-1 text-[11px] text-subtle">1080 × 1920 · 30 fps · H.264 MP4 + AAC audio</div>
         </div>

@@ -301,7 +301,11 @@ async function runRender(job: RenderJob, project: ProjectDoc) {
       container: "mp4",
       videoCodec: "h264",
       audioCodec: "aac",
-      videoBitrate: "very-high",
+      // TikTok / Shorts / Reels: 1080×1920, 30 fps, H.264 ~12 Mbps, AAC 48 kHz.
+      videoBitrate: 12_000_000,
+      audioBitrate: 192_000,
+      sampleRate: 48000,
+      keyframeIntervalInSeconds: 1,
       licenseKey: "free-license",
       logLevel: "error",
       onProgress: ({ progress }: { progress: number }) => {

@@ -154,9 +154,9 @@ export function ClipList() {
         </div>
         <div className="flex items-center justify-between text-xs">
           <span className="text-subtle">Total video length</span>
-          <span className={cn("font-mono font-semibold tabular-nums", total > 60 ? "text-warn" : "text-fg")}>{total.toFixed(1)} sec</span>
+          <span className={cn("font-mono font-semibold tabular-nums", total > 180 ? "text-warn" : "text-fg")}>{total.toFixed(1)} sec</span>
         </div>
-        {total > 60 ? <p className="text-[11px] leading-snug text-warn">Over 60s. Some platforms treat longer videos differently from Shorts.</p> : null}
+        {total > 180 ? <p className="text-[11px] leading-snug text-warn">Over 3 minutes: too long for YouTube Shorts and Instagram Reels.</p> : null}
         <p className="text-[10px] leading-snug text-subtle">Only upload videos you own or have permission to use.</p>
         <input
           ref={fileRef}

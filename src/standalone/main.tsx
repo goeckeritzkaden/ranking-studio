@@ -19,6 +19,23 @@ function toBlobUrl(dataUrl: string): string {
   Object.entries(ASSETS).map(([k, v]) => [k, k.startsWith("sfx/") ? toBlobUrl(v) : v]),
 );
 installLocalApi();
+
+/* Lock zoom on phones: the editor is an app surface, not a page to pinch. */
+(() => {
+  const content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
+  let meta = document.querySelector('meta[name="viewport"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.setAttribute("name", "viewport");
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute("content", content);
+  // iOS ignores user-scalable=no; block its pinch gestures directly.
+  const stop = (e: Event) => e.preventDefault();
+  for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, stop, { passive: false });
+  // Two-finger pinch on browsers without gesture events.
+  document.addEventListener("touchmove", (e) => e.touches.length > 1 && e.preventDefault(), { passive: false });
+})();
 (globalThis as unknown as { __RS_NOTIFY: (t: string, d: string) => void }).__RS_NOTIFY = (t, d) => toast.warning(t, { description: d, duration: 10000 });
 void loadAllFonts();
 
@@ -44,9 +61,11 @@ type ClaudeRuntime = { use(name: string): Promise<unknown> };
   }
 };
 
+const isPhone = window.matchMedia("(max-width: 1023px)").matches;
+
 createRoot(document.getElementById("root")!).render(
   <>
     <App />
-    <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#1c1f26", border: "1px solid #2a2e37", color: "#eceef3" } }} />
+    <Toaster theme="dark" position={isPhone ? "top-center" : "bottom-right"} toastOptions={{ style: { background: "#1c1f26", border: "1px solid #2a2e37", color: "#eceef3" } }} />
   </>,
 );

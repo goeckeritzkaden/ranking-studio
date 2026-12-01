@@ -3,7 +3,7 @@
 import { Loader2, RotateCcw, Upload } from "lucide-react";
 import React, { useRef } from "react";
 import { toast } from "sonner";
-import { FONT_FAMILIES, isEmptySlot } from "@/lib/composition/templates";
+import { FONT_FAMILIES, isEmptySlot, SAFE_LAYOUT } from "@/lib/composition/templates";
 import { rankFor } from "@/lib/composition/timeline";
 import type { ClipDoc, ClipTitleStyle, FontFamilyId, RankLayout, TextAnimation } from "@/lib/composition/types";
 import { uploadIntoClip } from "@/lib/editor/api";
@@ -140,8 +140,7 @@ export function RankStyleSection() {
     update((d) => {
       d.style.rankLayout = layout;
       // Sensible anchors per layout.
-      if (layout === "list") Object.assign(d.style.clipTitle, { x: 0.06, y: 0.17 });
-      else Object.assign(d.style.clipTitle, { x: 0.5, y: layout === "badge" ? 0.3 : 0.2 });
+      Object.assign(d.style.clipTitle, SAFE_LAYOUT.ranks[layout]);
     });
   const rc = ct.rankColors;
   return (

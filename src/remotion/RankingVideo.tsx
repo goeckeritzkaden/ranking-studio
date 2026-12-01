@@ -207,7 +207,7 @@ const RankLayer: React.FC<{ props: CompositionProps; segments: ReturnType<typeof
           const since = seg ? frame - seg.startFrame : -1;
           const y = (ct.y + shift + (rank - 1) * spacing) * 1920;
           return (
-            <div key={rank} style={{ position: "absolute", left: ct.x * 1080, top: y, display: "flex", alignItems: "center", gap: 22, transform: "translateY(-50%)", maxWidth: 1080 * (0.96 - ct.x) }}>
+            <div key={rank} style={{ position: "absolute", left: ct.x * 1080, top: y, display: "flex", alignItems: "center", gap: 22, transform: "translateY(-50%)", maxWidth: 1080 * (0.84 - ct.x) }}>
               <div style={{ ...textBase, fontSize: rankSize, color: rankColor(style, rank), lineHeight: 1, minWidth: rankSize * 0.95 }}>{rank}.</div>
               {revealed && clip?.title ? (
                 <div
